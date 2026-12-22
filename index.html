@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b5d48">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tarjimon">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src data:; connect-src wss://generativelanguage.googleapis.com">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b5d48'/><path d='M14 18h36v24H32l-10 9v-9h-8z' fill='white'/></svg>">
+<title>Tarjimon</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1412);--ink:light-dark(#10201b,#eef5f2);--soft:light-dark(#5a6b65,#a3b5ae);--line:light-dark(#dbe4e0,#26332e);--me:#0b5d48;--them:light-dark(#1b2a4a,#2f4778);--live:#c4262e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+header{background:var(--me);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 12px;display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:end}
+header label{font-size:13px}
+select{width:100%;min-height:46px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+header button{min-height:46px;min-width:44px;border:0;border-radius:8px;background:#ffffff26;color:#fff}
+main{flex:1;overflow-y:auto;padding:16px;width:100%;max-width:760px;margin:auto}
+#empty{color:var(--soft);max-width:34em}
+#empty h1{color:var(--ink);font-size:28px;line-height:1.15;margin:12px 0}
+article{padding:14px 0;border-bottom:1px solid var(--line)}
+article p{margin:0;overflow-wrap:anywhere}
+.said{color:var(--soft);font-size:16px}
+.out{font-size:28px;line-height:1.35;font-weight:600;margin:4px 0 8px!important}
+.them .out{color:light-dark(#1b2a4a,#a9c0f0)}
+.me .out{color:light-dark(#0b5d48,#7fd6bb)}
+article button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:none;margin-right:8px}
+#status{min-height:26px;padding:0 16px;text-align:center;color:var(--soft);font-size:16px}
+#status.bad{color:light-dark(#b01c24,#ff9a9f)}
+footer{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:10px 14px calc(14px + env(safe-area-inset-bottom));width:100%;max-width:760px;margin:auto}
+.talk{min-height:112px;border:0;border-radius:18px;color:#fff;font-weight:700;font-size:19px;line-height:1.25;padding:10px}
+.talk small{display:block;font-weight:400;font-size:14px;margin-top:4px}
+#tMe{background:var(--me)}#tThem{background:var(--them)}
+.talk.on{background:var(--live)!important;box-shadow:0 0 0 calc(var(--lvl,0)*14px) #c4262e44}
+dialog{border:0;border-radius:16px;padding:20px;width:min(480px,calc(100vw - 24px));background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 8px;font-size:22px}
+dialog label{display:block;margin:14px 0 4px;font-weight:600}
+dialog input{width:100%;min-height:48px;padding:0 12px;font-size:16px;border-radius:8px;border:1px solid var(--soft);background:var(--bg)}
+dialog p{margin:6px 0;font-size:15px;color:var(--soft)}
+dialog a{color:light-dark(#0b5d48,#7fd6bb)}
+.row{display:flex;gap:10px;margin-top:18px}
+.row button{flex:1;min-height:48px;border-radius:10px;border:1px solid var(--line);background:none}
+.row .go{background:var(--me);color:#fff;border:0;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <label>I speak<select id="mine"></select></label>
+  <button id="swap" aria-label="Swap languages">⇄</button>
+  <label>They speak<select id="theirs"></select></label>
+  <button id="gear">Settings</button>
+</header>
+<main id="log" aria-live="polite">
+  <div id="empty">
+    <h1>Speak, and they hear their language</h1>
+    <p>Tap the green button and talk. Tap it again when you finish, and hold the phone toward the other person.</p>
+    <p>When they want to answer, tap the blue button and let them talk. You hear the answer in your language.</p>
+  </div>
+</main>
+<div id="status" role="status"></div>
+<footer>
+  <button class="talk" id="tMe"></button>
+  <button class="talk" id="tThem"></button>
+</footer>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label for="key">Google Gemini API key</label>
+  <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p>Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It is saved only on this device. Do not share it.</p>
+  <label for="voice">Voice</label>
+  <select id="voice">
+    <option value="Kore">Kore (female)</option>
+    <option value="Aoede">Aoede (female)</option>
+    <option value="Charon">Charon (male)</option>
+    <option value="Puck">Puck (male)</option>
+    <option value="">Sounds like the person speaking</option>
+  </select>
+  <p>Speech is sent to Google for translation. On the free plan Google may use it to improve its products, so do not say passwords or card numbers.</p>
+  <div class="row"><button id="wipe">Clear conversation</button><button id="save" class="go">Save</button></div>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+// code: [name, "Tap to speak" shown to a speaker of that language]
+const LANGS = {
+  uz:["Uzbek","Gapirish uchun bosing"], ru:["Russian","Нажмите и говорите"], ar:["Arabic","اضغط وتحدث"],
+  en:["English","Tap and speak"], tr:["Turkish","Dokunun ve konuşun"], ur:["Urdu","دبائیں اور بولیں"],
+  id:["Indonesian","Ketuk lalu bicara"], ms:["Malay","Ketik dan bercakap"], fa:["Persian","بزنید و صحبت کنید"],
+  hi:["Hindi","दबाएँ और बोलें"], bn:["Bengali","চাপুন ও বলুন"], fr:["French","Appuyez et parlez"],
+  de:["German","Tippen und sprechen"], es:["Spanish","Toque y hable"], kk:["Kazakh","Басып, сөйлеңіз"]
+};
+const store = {
+  get(k, d){ try { return localStorage.getItem("tj_" + k) ?? d } catch { return d } },
+  set(k, v){ try { localStorage.setItem("tj_" + k, v) } catch {} }
+};
+const URL_ = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=";
+const MODEL = "models/gemini-4-live-translate";
+const MAX_TALK_MS = 120000;
+
+for (const s of [$("mine"), $("theirs")])
+  for (const [c, [n]] of Object.entries(LANGS)) s.add(new Option(n, c));
+$("mine").value = store.get("mine", "uz");
+$("theirs").value = store.get("theirs", "ar");
+$("voice").value = store.get("voice", "Kore");
+
+let ctx, cur = null, playing = [], playEnd = 0;
+
+function say(text, bad){ $("status").textContent = text; $("status").classList.toggle("bad", !!bad) }
+
+function paint(){
+  for (const [id, lang] of [["tMe", $("mine").value], ["tThem", $("theirs").value]]) {
+    const b = $(id), on = cur && cur.btn === id && cur.recording;
+    b.classList.toggle("on", !!on);
+    b.setAttribute("aria-pressed", !!on);
+    b.textContent = on ? "■" : LANGS[lang][1];
+    b.dir = "auto";
+    const s = document.createElement("small");
+    s.dir = "ltr";
+    s.textContent = on ? "Tap when finished" : (id === "tMe" ? "I talk" : "They talk") + " · " + LANGS[lang][0];
+    b.append(s);
+  }
+}
+
+// ---------- audio out ----------
+function audio(){
+  ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state !== "running") ctx.resume();
+  return ctx;
+}
+function sessionType(t){ try { if (navigator.audioSession) navigator.audioSession.type = t } catch {} }
+function hush(){ for (const n of playing) { n.onended = null; try { n.stop() } catch {} } playing = []; playEnd = 0 }
+function play(pcm, onEnd){
+  if (!pcm.length) return;
+  const c = audio(), buf = c.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const n = c.createBufferSource();
+  n.buffer = buf; n.connect(c.destination);
+  playEnd = Math.max(playEnd, c.currentTime + .05);
+  n.start(playEnd); playEnd += buf.duration;
+  playing.push(n);
+  n.onended = () => { playing = playing.filter(x => x !== n); if (!playing.length) onEnd?.() };
+}
+
+// ---------- base64 ----------
+function toB64(i16){
+  const u = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength);
+  let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+  return btoa(s);
+}
+function fromB64(b){
+  const s = atob(b), u = new Uint8Array(s.length & ~1);
+  for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i);
+  return new Int16Array(u.buffer);
+}
+
+// ---------- microphone: any device rate -> 16 kHz, 100 ms pieces ----------
+const WORKLET = `registerProcessor("mic", class extends AudioWorkletProcessor {
+  constructor(){ super(); this.r = sampleRate / 16000; this.sum = 0; this.n = 0; this.pos = 0; this.out = new Int16Array(1600); this.k = 0; this.pk = 0 }
+  process(inp){
+    const d = inp[0][0]; if (!d) return true;
+    for (const v of d) {
+      this.sum += v; this.n++; this.pos++;
+      if (this.pos >= this.r) {
+        this.pos -= this.r;
+        const x = Math.max(-1, Math.min(1, this.sum / this.n)); this.sum = 0; this.n = 0;
+        this.pk = Math.max(this.pk, Math.abs(x));
+        this.out[this.k++] = x * 32767;
+        if (this.k === 1600) { this.port.postMessage({ pcm: this.out, pk: this.pk }); this.out = new Int16Array(1600); this.k = 0; this.pk = 0 }
+      }
+    }
+    return true;
+  }
+})`;
+let workletReady;
+async function openMic(s){
+  const c = audio();
+  s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  workletReady ||= c.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+  await workletReady;
+  if (s !== cur || !s.recording) return closeMic(s);
+  s.src = c.createMediaStreamSource(s.stream);
+  s.node = new AudioWorkletNode(c, "mic", { numberOfOutputs: 1 });
+  s.node.port.onmessage = ({ data }) => {
+    if (!s.recording) return;
+    s.peak = Math.max(s.peak, data.pk);
+    $(s.btn).style.setProperty("--lvl", Math.min(1, data.pk * 2.5));
+    sendAudio(s, data.pcm);
+  };
+  s.src.connect(s.node); s.node.connect(c.destination); // the node outputs silence
+}
+function closeMic(s){
+  s.stream?.getTracks().forEach(t => t.stop());
+  s.src?.disconnect(); s.node?.disconnect();
+  s.stream = s.src = s.node = null;
+}
+
+// ---------- translation session: one per spoken turn ----------
+function sendAudio(s, pcm){
+  const m = JSON.stringify({ realtimeInput: { audio: { data: toB64(pcm), mimeType: "audio/pcm;rate=16000" } } });
+  if (s.ready) s.ws.send(m); else s.queue.push(m);
+}
+function connect(s, target){
+  const ws = s.ws = new WebSocket(URL_ + encodeURIComponent(store.get("key", "")));
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    const generationConfig = { responseModalities: ["AUDIO"], translationConfig: { targetLanguageCode: target, echoTargetLanguage: true } };
+    const v = store.get("voice", "Kore");
+    if (v) generationConfig.speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: v } } };
+    ws.send(JSON.stringify({ setup: { model: MODEL, inputAudioTranscription: {}, outputAudioTranscription: {}, generationConfig } }));
+  };
+  ws.onmessage = e => {
+    if (s !== cur) return;
+    const m = JSON.parse(typeof e.data === "string" ? e.data : new TextDecoder().decode(e.data));
+    if (m.setupComplete) { s.ready = true; s.queue.forEach(q => ws.send(q)); s.queue = []; return }
+    const c = m.serverContent; if (!c) return;
+    let got = false;
+    if (c.inputTranscription?.text) { s.said += c.inputTranscription.text; got = true }
+    if (c.outputTranscription?.text) { s.out += c.outputTranscription.text; got = true }
+    for (const p of c.modelTurn?.parts || []) if (p.inlineData?.data) {
+      const pcm = fromB64(p.inlineData.data);
+      s.pcm.push(pcm); got = true;
+      if (!s.recording) speak(s, pcm); // while recording it waits, so the mic never hears it
+    }
+    if (got) { draw(s); if (!s.recording) waitForRest(s, s.pcm.length ? 3500 : 12000) }
+  };
+  ws.onclose = e => { if (s === cur && !s.done) finish(s, explain(e, s)) };
+}
+function explain(e, s){
+  if (!navigator.onLine) return "No internet connection.";
+  const r = e.reason || "";
+  if (/api key|unauthenticated|permission/i.test(r)) return "Google did not accept the API key. Check it in Settings.";
+  if (/quota|exhausted|rate/i.test(r)) return "The free limit is used up for now. Wait a little and try again.";
+  if (/location|region/i.test(r)) return "Google does not offer this service from this country.";
+  if (s.ready && s.pcm.length) return "";
+  return "Connection closed" + (r ? ": " + r : ". Check the internet and try again.");
+}
+function speak(s, pcm){
+  say("Speaking…");
+  play(pcm, () => { if (s.done || s !== cur) say("") });
+}
+function waitForRest(s, ms){ clearTimeout(s.timer); s.timer = setTimeout(() => finish(s, ""), ms) }
+
+function finish(s, error){
+  if (s.done) return;
+  s.done = true; s.recording = false;
+  clearTimeout(s.timer); clearTimeout(s.limit);
+  closeMic(s);
+  if (s.ws && s.ws.readyState < 2) s.ws.close();
+  if (s !== cur) return;
+  cur = null; paint(); draw(s);
+  if (error) say(error, true);
+  else if (!s.pcm.length) say(s.peak < .01 ? "I heard nothing. Check the microphone and try again." : "No translation came back. Please say it again.", true);
+  else if (!playing.length) say("");
+}
+
+async function start(btn){
+  if (!store.get("key", "")) return openSettings();
+  if (!navigator.onLine) return say("No internet connection.", true);
+  if (!navigator.mediaDevices?.getUserMedia) return say("The microphone needs a secure (https) address.", true);
+  hush();
+  const mine = btn === "tMe";
+  const s = cur = { btn, recording: true, queue: [], said: "", out: "", pcm: [], peak: 0, lang: $(mine ? "theirs" : "mine").value };
+  sessionType("play-and-record");
+  paint(); say("Listening…");
+  s.limit = setTimeout(() => stop(s), MAX_TALK_MS);
+  try { connect(s, s.lang); await openMic(s) }
+  catch (e) {
+    finish(s, e.name === "NotAllowedError" ? "Allow the microphone for this page in your browser settings."
+      : e.name === "NotFoundError" ? "No microphone found." : "Microphone problem: " + e.message);
+  }
+}
+function stop(s){
+  if (!s.recording) return;
+  s.recording = false;
+  clearTimeout(s.limit);
+  closeMic(s); sessionType("playback"); audio();
+  for (let i = 0; i < 8; i++) sendAudio(s, new Int16Array(1600)); // short silence so the last word is not cut
+  const end = JSON.stringify({ realtimeInput: { audioStreamEnd: true } });
+  if (s.ready) s.ws.send(end); else s.queue.push(end);
+  paint(); say("Translating…");
+  s.pcm.forEach(p => speak(s, p));
+  waitForRest(s, s.pcm.length ? 5000 : 12000);
+}
+function tap(btn){
+  const s = cur;
+  if (s && s.recording) { stop(s); if (s.btn === btn) return; }
+  if (s) { s.done = true; clearTimeout(s.timer); s.ws?.close(); cur = null }
+  start(btn);
+}
+
+// ---------- conversation ----------
+function draw(s){
+  if (!s.said && !s.out) return;
+  if (!s.el) {
+    $("empty").hidden = true;
+    s.el = document.createElement("article");
+    s.el.className = s.btn === "tMe" ? "me" : "them";
+    s.a = document.createElement("p"); s.a.className = "said"; s.a.dir = "auto";
+    s.b = document.createElement("p"); s.b.className = "out"; s.b.dir = "auto"; s.b.lang = s.lang;
+    s.r = document.createElement("button"); s.r.textContent = "Play again"; s.r.hidden = true;
+    s.r.onclick = () => { if (cur?.recording) return; hush(); sessionType("playback"); say("Speaking…"); s.pcm.forEach(p => play(p, () => say(""))) };
+    s.el.append(s.a, s.b, s.r);
+    $("log").append(s.el);
+  }
+  s.a.textContent = s.said.trim(); s.b.textContent = s.out.trim();
+  s.r.hidden = !(s.done && s.pcm.length);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+// ---------- controls ----------
+function openSettings(){ $("key").value = store.get("key", ""); $("settings").showModal() }
+$("tMe").onclick = () => tap("tMe");
+$("tThem").onclick = () => tap("tThem");
+$("gear").onclick = openSettings;
+$("save").onclick = () => { store.set("key", $("key").value.trim()); store.set("voice", $("voice").value); $("settings").close(); say("") };
+$("wipe").onclick = () => { if (cur) return; hush(); say(""); document.querySelectorAll("article").forEach(a => a.remove()); $("empty").hidden = false; $("settings").close() };
+$("mine").onchange = $("theirs").onchange = () => { store.set("mine", $("mine").value); store.set("theirs", $("theirs").value); paint() };
+$("swap").onclick = () => { const a = $("mine").value; $("mine").value = $("theirs").value; $("theirs").value = a; $("mine").onchange() };
+document.addEventListener("visibilitychange", () => { if (document.hidden && cur?.recording) stop(cur) });
+paint();
+if (!store.get("key", "")) openSettings();
+}
+</script>
+</body>
+</html>
