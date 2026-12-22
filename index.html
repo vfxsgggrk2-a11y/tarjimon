@@ -114,7 +114,7 @@ $("mine").value = store.get("mine", "uz");
 $("theirs").value = store.get("theirs", "ar");
 $("voice").value = store.get("voice", "Kore");
 
-let ctx, cur = null, playing = [], playEnd = 0;
+let ctx, out, cur = null;
 
 function say(text, bad){ $("status").textContent = text; $("status").classList.toggle("bad", !!bad) }
 
@@ -139,17 +139,44 @@ function audio(){
   return ctx;
 }
 function sessionType(t){ try { if (navigator.audioSession) navigator.audioSession.type = t } catch {} }
-function hush(){ for (const n of playing) { n.onended = null; try { n.stop() } catch {} } playing = []; playEnd = 0 }
-function play(pcm, onEnd){
-  if (!pcm.length) return;
-  const c = audio(), buf = c.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
-  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+// Google sends 24 kHz speech in small, unevenly timed pieces. The output runs at exactly 24 kHz so the
+// pieces join without clicks, and playback waits for a reserve so a slow network does not cut the words.
+const RATE = 24000, RESERVE = 1.0;
+let playing = [], endFrame = 0, pend = [], pendLen = 0, flushTimer = 0, onQuiet = null;
+function speaker(){
+  if (!out) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { out = new AC({ sampleRate: RATE, latencyHint: "playback" }) } catch { out = new AC() }
+  }
+  if (out.state !== "running") out.resume();
+  return out;
+}
+function hush(){
+  clearTimeout(flushTimer); pend = []; pendLen = 0; endFrame = 0; onQuiet = null;
+  for (const n of playing) { n.onended = null; try { n.stop() } catch {} }
+  playing = [];
+}
+function play(pcm){
+  const c = speaker();
+  pend.push(pcm); pendLen += pcm.length;
+  clearTimeout(flushTimer);
+  const running = endFrame / RATE > c.currentTime + .02;
+  if (running || pendLen >= RATE * RESERVE) flush();
+  else flushTimer = setTimeout(flush, 900); // a short sentence, or its last piece
+}
+function flush(){
+  clearTimeout(flushTimer);
+  if (!pendLen) return;
+  const c = speaker(), buf = c.createBuffer(1, pendLen, RATE), ch = buf.getChannelData(0);
+  let k = 0; for (const p of pend) for (let i = 0; i < p.length; i++) ch[k++] = p[i] / 32768;
+  pend = []; pendLen = 0;
+  const now = Math.ceil(c.currentTime * RATE);
+  if (endFrame < now + 240) endFrame = now + 2400;
   const n = c.createBufferSource();
   n.buffer = buf; n.connect(c.destination);
-  playEnd = Math.max(playEnd, c.currentTime + .05);
-  n.start(playEnd); playEnd += buf.duration;
+  n.start(endFrame / RATE); endFrame += k;
   playing.push(n);
-  n.onended = () => { playing = playing.filter(x => x !== n); if (!playing.length) onEnd?.() };
+  n.onended = () => { playing = playing.filter(x => x !== n); if (!playing.length && !pendLen) onQuiet?.() };
 }
 
 // ---------- base64 ----------
@@ -203,6 +230,7 @@ function closeMic(s){
   s.stream?.getTracks().forEach(t => t.stop());
   s.src?.disconnect(); s.node?.disconnect();
   s.stream = s.src = s.node = null;
+  ctx?.suspend();
 }
 
 // ---------- translation session: one per spoken turn ----------
@@ -229,10 +257,12 @@ function connect(s, target){
     if (c.outputTranscription?.text) { s.out += c.outputTranscription.text; got = true }
     for (const p of c.modelTurn?.parts || []) if (p.inlineData?.data) {
       const pcm = fromB64(p.inlineData.data);
-      s.pcm.push(pcm); got = true;
+      const quiet = !pcm.some(v => v > 100 || v < -100);
+      if (quiet && !s.pcm.length) continue; // silence before the first word
+      s.pcm.push(pcm); if (!quiet) got = true;
       if (!s.recording) speak(s, pcm); // while recording it waits, so the mic never hears it
     }
-    if (got) { draw(s); if (!s.recording) waitForRest(s, s.pcm.length ? 3500 : 12000) }
+    if (got) { draw(s); if (!s.recording) waitForRest(s, s.pcm.length ? 5000 : 12000) }
   };
   ws.onclose = e => { if (s === cur && !s.done) finish(s, explain(e, s)) };
 }
@@ -247,7 +277,8 @@ function explain(e, s){
 }
 function speak(s, pcm){
   say("Speaking…");
-  play(pcm, () => { if (s.done || s !== cur) say("") });
+  onQuiet = () => { if (s.done || s !== cur) say("") };
+  play(pcm);
 }
 function waitForRest(s, ms){ clearTimeout(s.timer); s.timer = setTimeout(() => finish(s, ""), ms) }
 
@@ -258,7 +289,7 @@ function finish(s, error){
   closeMic(s);
   if (s.ws && s.ws.readyState < 2) s.ws.close();
   if (s !== cur) return;
-  cur = null; paint(); draw(s);
+  cur = null; flush(); paint(); draw(s);
   if (error) say(error, true);
   else if (!s.pcm.length) say(s.peak < .01 ? "I heard nothing. Check the microphone and try again." : "No translation came back. Please say it again.", true);
   else if (!playing.length) say("");
@@ -268,7 +299,7 @@ async function start(btn){
   if (!store.get("key", "")) return openSettings();
   if (!navigator.onLine) return say("No internet connection.", true);
   if (!navigator.mediaDevices?.getUserMedia) return say("The microphone needs a secure (https) address.", true);
-  hush();
+  hush(); speaker();
   const mine = btn === "tMe";
   const s = cur = { btn, recording: true, queue: [], said: "", out: "", pcm: [], peak: 0, lang: $(mine ? "theirs" : "mine").value };
   sessionType("play-and-record");
@@ -284,7 +315,7 @@ function stop(s){
   if (!s.recording) return;
   s.recording = false;
   clearTimeout(s.limit);
-  closeMic(s); sessionType("playback"); audio();
+  closeMic(s); sessionType("playback"); speaker();
   for (let i = 0; i < 8; i++) sendAudio(s, new Int16Array(1600)); // short silence so the last word is not cut
   const end = JSON.stringify({ realtimeInput: { audioStreamEnd: true } });
   if (s.ready) s.ws.send(end); else s.queue.push(end);
@@ -309,7 +340,7 @@ function draw(s){
     s.a = document.createElement("p"); s.a.className = "said"; s.a.dir = "auto";
     s.b = document.createElement("p"); s.b.className = "out"; s.b.dir = "auto"; s.b.lang = s.lang;
     s.r = document.createElement("button"); s.r.textContent = "Play again"; s.r.hidden = true;
-    s.r.onclick = () => { if (cur?.recording) return; hush(); sessionType("playback"); say("Speaking…"); s.pcm.forEach(p => play(p, () => say(""))) };
+    s.r.onclick = () => { if (cur?.recording) return; hush(); sessionType("playback"); say("Speaking…"); onQuiet = () => say(""); pend = [...s.pcm]; pendLen = pend.reduce((a, p) => a + p.length, 0); flush() };
     s.el.append(s.a, s.b, s.r);
     $("log").append(s.el);
   }
